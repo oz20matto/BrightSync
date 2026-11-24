@@ -1,0 +1,15 @@
+# artefatti di build (rigenerabili: build.sh / make-icon.sh)
+BrightSync.app/
+BrightSync.iconset/
+BrightSync.icns
+logo-app.png
+ddcprobe
+
+# logo originale completo (con wordmark) tenuto solo in locale
+logo-original.png
+
+*.o
+*.dSYM/
+
+# macOS
+.DS_Store

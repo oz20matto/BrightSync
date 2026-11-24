@@ -1,0 +1,10 @@
+{
+  "name": "Samsung C49HG9x",
+  "vendorID": 19501,
+  "modelID": 3678,
+  "nameMatch": "C49HG9",
+  "forceDDC": true,
+  "nativeKelvin": 6462,
+  "controls": ["brightness", "contrast", "sharpness"],
+  "controlsMax": { "contrast": 75, "sharpness": 25 }
+}

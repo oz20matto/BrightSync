@@ -1,19 +1,19 @@
-// BrightSync — sincronizza luminosità + tono caldo dei monitor esterni, li pilota
-// con i tasti luminosità della tastiera, e offre uno switch tema chiaro/scuro.
+// BrightSync — keeps brightness and warmth in sync on external displays, drives
+// them with the keyboard brightness keys, and offers a light/dark appearance switch.
 //
-// Architettura (v2):
-//   main            → bootstrap NSApplication (accessory / menu-bar only)
+// Architecture (v2):
+//   main            → NSApplication bootstrap (accessory / menu-bar only)
 //   BSAppDelegate   → UI (status item + popover)
-//   BSEngine        → stato centrale + persistenza, pilota il backend
-//   BSGammaBackend  → output via gamma table (universale, fallback compatibilità)
-//   BSEventTap      → tasti luminosità (CGEventTap)
+//   BSEngine        → central state + persistence; drives the backend
+//   BSGammaBackend  → output via a gamma table (universal compatibility fallback)
+//   BSEventTap      → brightness keys (CGEventTap)
 //
-// Build: vedi build.sh
+// Build: see build.sh
 
 #import <Cocoa/Cocoa.h>
 #import "BSAppDelegate.h"
 
-// NSApplication.delegate è weak: trattieni il delegate per tutta la vita dell'app.
+// NSApplication.delegate is weak: keep the delegate for the whole life of the app.
 static BSAppDelegate *gDelegate;
 
 int main(void) {

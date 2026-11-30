@@ -3,7 +3,7 @@
 
 #define DEG (M_PI / 180.0)
 
-// Giorno giuliano a mezzanotte UTC della data.
+// Julian day at 00:00 UTC of the given date.
 static double julianDay(int y, int m, int d) {
     if (m <= 2) { y -= 1; m += 12; }
     int A = y / 100;
@@ -16,13 +16,13 @@ BOOL BSSunTimes(int year, int month, int day,
                 double *sunriseHour, double *sunsetHour, int *polarState) {
     if (polarState) *polarState = 0;
     double jd = julianDay(year, month, day);
-    // n = numero del giorno (intero) dall'epoca J2000. julianDay() ritorna il JD
-    // a MEZZANOTTE UTC (finisce in .5), mentre l'epoca 2451545.0 è a MEZZOGIORNO:
-    // va arrotondato a intero, altrimenti il transito cade a mezzanotte (giorno/
-    // notte invertiti di ~12h).
+    // n = day number (integer) since the J2000 epoch. julianDay() returns the JD
+    // at MIDNIGHT UTC (it ends in .5), while epoch 2451545.0 is at NOON:
+    // round to an integer, or transit falls at midnight (day and night swapped
+    // by ~12h).
     double n = ceil(jd - 2451545.0 + 0.0008);
-    // longitudine EST positiva: il transito solare medio in UTC è anticipato di
-    // lon/15 ore, quindi la longitudine entra col segno MENO (J* = n - lon/360).
+    // longitude positive EAST: mean solar transit in UTC is earlier by
+    // lon/15 hours, so longitude enters with a MINUS sign (J* = n - lon/360).
     double Jstar = n - lon / 360.0;              // mean solar time
     double M = fmod(357.5291 + 0.98560028 * Jstar, 360.0); if (M < 0) M += 360;
     double Mr = M * DEG;
@@ -34,13 +34,13 @@ BOOL BSSunTimes(int year, int month, int day,
     double cosDelta = cos(asin(sinDelta));
     double cosOmega = (sin(-0.83 * DEG) - sin(lat * DEG) * sinDelta) /
                       (cos(lat * DEG) * cosDelta);
-    if (cosOmega > 1.0) { if (polarState) *polarState = -1; return NO; }  // notte polare
-    if (cosOmega < -1.0) { if (polarState) *polarState = +1; return NO; } // giorno polare
-    double omega = acos(cosOmega) / DEG;                // gradi
+    if (cosOmega > 1.0) { if (polarState) *polarState = -1; return NO; }  // polar night
+    if (cosOmega < -1.0) { if (polarState) *polarState = +1; return NO; } // polar day
+    double omega = acos(cosOmega) / DEG;                // degrees
     double Jrise = Jtransit - omega / 360.0;
     double Jset  = Jtransit + omega / 360.0;
 
-    // Julian -> ora UTC del giorno, poi ora locale.
+    // Julian -> UTC hour of the day, then local hour.
     double riseUTC = fmod((Jrise + 0.5), 1.0) * 24.0;
     double setUTC  = fmod((Jset  + 0.5), 1.0) * 24.0;
     double rise = fmod(riseUTC + tzOffsetHours + 24.0, 24.0);

@@ -1,27 +1,27 @@
-// BSGammaBackend — dimming via gamma table (CoreGraphics). Backend universale:
-// funziona su QUALSIASI monitor esterno, anche quando il DDC/CI hardware non
-// risponde. È il fallback di compatibilità del progetto.
+// BSGammaBackend — dimming via a gamma table (CoreGraphics). Universal backend:
+// works on ANY external display, including when hardware DDC/CI does not
+// respond. It is the project's compatibility fallback.
 //
-// Applica luminosità + tono caldo a tutti i monitor esterni in un colpo solo.
-// (In futuro il tono caldo resterà sempre qui — è l'unica leva colore universale.)
+// Applies brightness + warmth to every external display in one pass.
+// (Later, warmth will always stay here — it is the only universal color control.)
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 @interface BSGammaBackend : NSObject
 
-// Applica luminosità (0–100) e temperatura colore (Kelvin) a tutti i monitor
-// esterni. Il neutro è 6500K (nessuna virata). Ritorna quanti monitor toccati.
+// Apply brightness (0–100) and color temperature (Kelvin) to every external
+// display. Neutral is 6500K (no tint). Returns how many displays were touched.
 - (int)applyBrightness:(double)brightness kelvin:(double)kelvin;
 
-// Come sopra ma su un singolo display. Per i display pilotati via DDC si passa
-// brightness=100 (niente dimming gamma) e solo la temperatura colore.
+// Same as above, for a single display. Displays driven over DDC are passed
+// brightness=100 (no gamma dimming) and only the color temperature.
 - (void)applyBrightness:(double)brightness kelvin:(double)kelvin toDisplay:(CGDirectDisplayID)display;
 
-// Annulla il dimming gamma su tutti i display (torna ai profili ColorSync).
+// Clear gamma dimming on every display (back to the ColorSync profiles).
 - (void)restoreAll;
 
-// Numero di monitor esterni attualmente collegati.
+// Number of external displays currently connected.
 - (int)externalDisplayCount;
 
 @end

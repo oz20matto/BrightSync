@@ -1,0 +1,5 @@
+/* English Info.plist strings. Same text as the development plist. */
+
+"NSAppleEventsUsageDescription" = "BrightSync uses system events only to switch the macOS light and dark appearance.";
+"NSLocationUsageDescription" = "BrightSync uses your location only to calculate sunrise and sunset for automatic warmth. It stays on the device and never goes over the network.";
+"NSLocationWhenInUseUsageDescription" = "BrightSync uses your location only to calculate sunrise and sunset for automatic warmth. It stays on the device and never goes over the network.";

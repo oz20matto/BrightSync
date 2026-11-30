@@ -1,13 +1,13 @@
-// BSSolar — calcolo di alba e tramonto (algoritmo "sunrise equation", NOAA-like).
-// Tutto locale, nessuna rete.
+// BSSolar — sunrise and sunset (a NOAA-like "sunrise equation").
+// Entirely on-device. No network.
 
 #import <Foundation/Foundation.h>
 
-// Calcola alba e tramonto come ORE LOCALI frazionarie (0–24) per la data data.
-// lat/lon in gradi (lon positivo a Est), tzOffsetHours = offset locale da UTC.
-// Ritorna NO nei casi polari (sole sempre sopra/sotto l'orizzonte): in quel caso,
-// se polarState != NULL, ci scrive +1 = sole sempre SOPRA (giorno polare),
-// -1 = sole sempre SOTTO (notte polare), 0 = normale (return YES).
+// Compute sunrise and sunset as fractional LOCAL hours (0–24) for the given date.
+// lat/lon in degrees (lon positive East), tzOffsetHours = local offset from UTC.
+// Returns NO in the polar cases (sun always above or below the horizon). Then,
+// if polarState != NULL, it writes +1 = sun always UP (polar day),
+// -1 = sun always DOWN (polar night), 0 = normal (return YES).
 BOOL BSSunTimes(int year, int month, int day,
                 double lat, double lon, double tzOffsetHours,
                 double *sunriseHour, double *sunsetHour, int *polarState);

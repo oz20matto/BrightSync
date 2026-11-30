@@ -1,12 +1,12 @@
-// BSMonitorProfile — profilo per-monitor, contribuibile come file JSON.
+// BSMonitorProfile — a per-monitor profile, contributed as a JSON file.
 //
-// Permette di dichiarare, per uno specifico modello, comportamenti che il core
-// non può rilevare da solo (es. "su questo monitor il DDC va forzato write-only
-// perché le letture sono inaffidabili"). I profili stanno in:
-//   - Resources/Profiles/*.json del bundle (built-in)
-//   - ~/Library/Application Support/BrightSync/Profiles/*.json (addon utente)
+// Declares, for one specific model, behavior the core cannot detect on its own
+// (for example "on this display DDC must be forced write-only because reads are
+// unreliable"). Profiles live in:
+//   - Resources/Profiles/*.json inside the bundle (built-in)
+//   - ~/Library/Application Support/BrightSync/Profiles/*.json (user add-ons)
 //
-// Esempio JSON:
+// Example JSON:
 //   {
 //     "name": "Samsung C49HG9x",
 //     "vendorID": 19501,
@@ -22,24 +22,24 @@ NS_ASSUME_NONNULL_BEGIN
 @interface BSMonitorProfile : NSObject
 
 @property (copy)   NSString *name;
-@property (assign) long      vendorID;     // -1 = ignora nel match
-@property (assign) long      modelID;      // -1 = ignora nel match
-@property (copy, nullable) NSString *nameMatch;    // substring del nome display (opz.)
+@property (assign) long      vendorID;     // -1 = ignore in the match
+@property (assign) long      modelID;      // -1 = ignore in the match
+@property (copy, nullable) NSString *nameMatch;    // substring of the display name (optional)
 @property (assign) BOOL      forceDDC;
-@property (assign) double    nativeKelvin; // 0 = sconosciuto (uso futuro)
-@property (copy)   NSArray<NSString *> *controls;  // es. @[@"brightness", @"contrast"]
-@property (copy)   NSDictionary<NSString *, NSNumber *> *controlsMax; // scala DDC per-controllo
+@property (assign) double    nativeKelvin; // 0 = unknown (future use)
+@property (copy)   NSArray<NSString *> *controls;  // e.g. @[@"brightness", @"contrast"]
+@property (copy)   NSDictionary<NSString *, NSNumber *> *controlsMax; // per-control DDC scale
 
-// YES se il monitor espone il controllo dato (es. @"contrast").
+// YES if the display exposes the given control (e.g. @"contrast").
 - (BOOL)hasControl:(NSString *)name;
 
-// Valore DDC massimo per un controllo (default 100). Es. sharpness ×4 -> 60 sul C49HG9x.
+// Maximum DDC value for a control (default 100). E.g. sharpness x4 -> 60 on the C49HG9x.
 - (double)maxForControl:(NSString *)name;
 
-// Carica tutti i profili (bundle + cartella utente).
+// Load every profile (bundle + user folder).
 + (NSArray<BSMonitorProfile *> *)loadAll;
 
-// Trova il profilo per un monitor. name può essere nil.
+// Find the profile for a display. name may be nil.
 + (nullable BSMonitorProfile *)matchVendor:(long)vendor
                                      model:(long)model
                                       name:(nullable NSString *)name

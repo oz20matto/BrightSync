@@ -1,8 +1,8 @@
-// BSEventTap — intercetta i tasti luminosità della tastiera e li inoltra
-// all'engine, così la corsa dei tasti pilota i monitor esterni.
-// - media-key luminosità (Apple): CGEventTap, richiede il permesso Accessibilità;
-// - F14/F15 (tastiere PC/Logitech): scorciatoie globali, registrate all'init,
-//   funzionano anche con l'input sicuro attivo e senza permessi.
+// BSEventTap — catches the keyboard brightness keys and forwards them
+// to the engine, so the key travel drives the external displays.
+// - brightness media keys (Apple): CGEventTap; requires Accessibility permission;
+// - F14/F15 (PC/Logitech keyboards): global hotkeys, registered at init,
+//   which keep working with secure input on and need no permission.
 
 #import <Foundation/Foundation.h>
 @class BSEngine;
@@ -11,7 +11,7 @@
 
 - (instancetype)initWithEngine:(BSEngine *)engine;
 
-// Installa l'event tap. Ritorna YES se attivo (richiede AXIsProcessTrusted).
+// Install the event tap. Returns YES when it is active (requires AXIsProcessTrusted).
 - (BOOL)install;
 
 @property (readonly) BOOL active;

@@ -1,132 +1,131 @@
-# BrightSync — Audit di sicurezza e privacy
+# BrightSync — Security and privacy audit
 
-Sintesi: **app locale, nessuna rete, nessuna raccolta dati. Una autorizzazione
-obbligatoria (Accessibilità) più due opzionali (Automazione, Localizzazione),
-tutte usate in modo strettamente limitato.** Tutte le affermazioni sotto sono
-verificabili dai sorgenti in questo pacchetto.
+Summary: **a local app, no network, no data collection. One required permission
+(Accessibility) plus two optional ones (Automation, Location), each used in a
+strictly limited way.** Every claim below can be checked against the sources in
+this package.
 
-## Permessi richiesti
+## Permissions requested
 
-| Permesso | Perché | Ambito |
-|----------|--------|--------|
-| **Accessibilità** | ricevere i media-key luminosità della tastiera (F14/F15 non ne hanno bisogno) | un solo `CGEventTap` |
-| **Automazione → System Events** | switch tema chiaro/scuro | un solo comando AppleScript fisso |
-| **Localizzazione** *(opzionale)* | calcolare alba/tramonto per il caldo automatico | richiesta **solo** se scegli la modalità "Alba/tramonto" |
+| Permission | Why | Scope |
+|------------|-----|-------|
+| **Accessibility** | receive the keyboard brightness media keys (F14/F15 do not need it) | a single `CGEventTap` |
+| **Automation → System Events** | light/dark appearance switch | one fixed AppleScript command |
+| **Location** *(optional)* | calculate sunrise and sunset for automatic warmth | requested **only** if you choose "Dawn/dusk" |
 
-Niente root, niente helper/daemon, niente kernel extension. L'app gira come
-utente normale. Automazione e Localizzazione sono **opzionali**: servono solo a
-funzioni specifiche (switch tema / caldo su alba-tramonto); se le neghi, tutto il
-resto continua a funzionare. La posizione è usata **solo** in locale per il
-calcolo astronomico (`BSSolar`), **non** lascia il dispositivo (l'app non ha
-rete) ed è memorizzata in cache come due numeri (lat/long) in `NSUserDefaults`.
+No root, no helper or daemon, no kernel extension. The app runs as a normal
+user. Automation and Location are **optional**: they exist only for specific
+features (the appearance switch / warmth at sunrise and sunset); if you deny
+them, everything else keeps working. Location is used **only** on device for
+the astronomical calculation (`BSSolar`), it does **not** leave the device (the
+app has no network), and it is cached as two numbers (lat/long) in `NSUserDefaults`.
 
-## Privacy della tastiera (punto chiave)
+## Keyboard privacy (the key point)
 
-Una app che "intercetta la tastiera" merita attenzione. Verifica onesta:
+An app that "intercepts the keyboard" deserves a close look. An honest check:
 
-- L'event tap è registrato **solo** su `NSEventTypeSystemDefined` (i tasti
-  multimediali): non riceve i `keyDown`, quindi non vede le lettere né gli altri
-  tasti normali.
-- I tasti **F14/F15** (che alcune tastiere mandano al posto dei media-key luminosità)
-  non passano dal tap: sono due **scorciatoie globali** registrate con
-  `RegisterEventHotKey`, senza modificatori. macOS consegna all'app solo quei due
-  tasti, anche quando l'input sicuro è attivo; con un modificatore (Cmd/Ctrl/Opt/Shift)
-  il tasto non corrisponde alla scorciatoia e passa normalmente. Senza modificatori,
-  invece, F14/F15 sono riservati all'app: le altre app non li ricevono.
-- **Cosa fa l'app con gli eventi del tap**: legge **solo** il codice del media-key e
-  agisce **solo** sui codici luminosità (`NX_KEYTYPE_BRIGHTNESS_UP/DOWN`, 2/3), che
-  consuma (ritorna `NULL`). **Ogni altro evento è restituito invariato** (`return event`).
-- **Log**: l'app scrive nel log di sistema (`os_log`, subsystem `com.local.brightsync`,
-  categoria `tap`) solo eventi di stato del tap e la **direzione** di un tasto
-  luminosità («su/giù», «F14/F15»). Nessun altro tasto viene registrato.
-- **Garanzia strutturale**: l'app non ha codice di rete (vedi sotto), quindi niente
-  può lasciare la macchina.
+- The event tap is registered **only** for `NSEventTypeSystemDefined` (the media
+  keys): it does not receive `keyDown`, so it never sees letters or the other
+  ordinary keys.
+- **F14/F15** (which some keyboards send instead of the brightness media keys)
+  do not go through the tap: they are two **global hotkeys** registered with
+  `RegisterEventHotKey`, with no modifiers. macOS delivers only those two keys
+  to the app, including while secure input is on; with a modifier (Cmd/Ctrl/Opt/Shift)
+  the key does not match the hotkey and passes through normally. With no modifier,
+  F14/F15 are reserved for the app: other apps do not receive them.
+- **What the app does with tap events**: it reads **only** the media-key code and
+  acts **only** on the brightness codes (`NX_KEYTYPE_BRIGHTNESS_UP/DOWN`, 2/3),
+  which it consumes (returns `NULL`). **Every other event is returned unchanged** (`return event`).
+- **Logging**: the app writes to the system log (`os_log`, subsystem `com.local.brightsync`,
+  category `tap`) only tap-status events and the **direction** of a brightness
+  key ("up"/"down", "key F14"/"key F15"). No other key is recorded.
+- **Structural guarantee**: the app has no networking code (see below), so nothing
+  can leave the machine.
 
-(Riferimento: `BSEventTap.m`, funzioni `tapCallback`, `hotKeyHandler` e `registerHotKeys`.)
+(Reference: `BSEventTap.m`, functions `tapCallback`, `hotKeyHandler`, and `registerHotKeys`.)
 
-## Switch tema chiaro/scuro
+## Light/dark appearance switch
 
-Lo switch esegue **un unico comando AppleScript fisso** (`set dark mode to
-true/false` su *System Events*), via `osascript` **in un processo separato e in
-background** (così il prompt Automazione non blocca il main thread). **Non** esegue
-script arbitrari: l'unico valore interpolato è il booleano on/off, quindi nessun
-rischio di injection. Richiede l'autorizzazione **Automazione** (macOS chiede
-conferma la prima volta).
+The switch runs **one fixed AppleScript command** (`set dark mode to
+true/false` on *System Events*), via `osascript` **in a separate process, in the
+background** (so the Automation prompt does not block the main thread). It does
+**not** run arbitrary scripts: the only interpolated value is the on/off boolean,
+so there is no injection risk. It requires the **Automation** permission (macOS
+asks the first time).
 
-## Rete e dati
+## Network and data
 
-- **Nessuna chiamata di rete.** Nessun `URLSession`/`CFNetwork`/socket nel codice
-  dell'app. Niente telemetria, analytics o auto-update.
-- **Nessuna raccolta dati.** La persistenza è in `NSUserDefaults`, locale, e
-  contiene le impostazioni dell'app: `brightness`, `warmth`, `contrast`,
-  `sharpness`, `steps`, `useDDC`, `autoWarmthMode`, `nightKelvin`, `warmStartHour`,
-  `warmEndHour`, `autoBrightnessMode`, `nightBrightness`. **Unico dato di
-  contesto**: se usi la modalità *Alba/tramonto*, la posizione viene messa in cache
-  come due numeri (`latitude`, `longitude`) — vedi sopra. Viene **rimossa** quando
-  nessuna modalità auto la usa più o se neghi il permesso. Nessun altro dato personale.
-- **Accesso a file** limitato a: `NSUserDefaults`, le risorse del bundle, e i
-  **profili monitor JSON** in `Resources/Profiles/` (bundle) e
-  `~/Library/Application Support/BrightSync/Profiles/` (addon utente: l'app crea
-  la cartella se manca, poi legge soltanto i JSON che contiene). Nessun altro
-  accesso al filesystem.
+- **No network calls.** No `URLSession`/`CFNetwork`/socket in the app code.
+  No telemetry, analytics, or auto-update.
+- **No data collection.** Persistence is `NSUserDefaults`, on device, and it
+  holds the app settings: `brightness`, `warmth`, `contrast`, `sharpness`,
+  `steps`, `useDDC`, `autoWarmthMode`, `nightKelvin`, `warmStartHour`,
+  `warmEndHour`, `autoBrightnessMode`, `nightBrightness`. **The only context
+  data**: if you use *Dawn/dusk*, location is cached as two numbers
+  (`latitude`, `longitude`) — see above. It is **removed** when no auto mode
+  uses it anymore, or if you deny the permission. No other personal data.
+- **File access** is limited to: `NSUserDefaults`, the bundle resources, and the
+  **JSON monitor profiles** in `Resources/Profiles/` (bundle) and
+  `~/Library/Application Support/BrightSync/Profiles/` (user add-ons: the app
+  creates the folder if it is missing, then only reads the JSON files inside).
+  No other filesystem access.
 
-## Controllo dei monitor
+## Display control
 
-L'app usa due meccanismi, entrambi reversibili e a livello display (nessuna
-scrittura su kernel):
+The app uses two mechanisms, both reversible and at display level (no kernel
+writes):
 
-- **Gamma software (API pubbliche CoreGraphics)**: `CGSetDisplayTransferByFormula`
-  e `CGDisplayRestoreColorSyncSettings`. È il backend universale di compatibilità.
-- **DDC/CI hardware (API privata IOKit `IOAVService*`)**: usata in `BSDDCBackend.m`
-  per regolare luminosità/contrasto/nitidezza reali del monitor (gli stessi comandi
-  del menu fisico, standard DDC/CI VCP). ⚠️ **Nota di trasparenza**: `IOAVService*`
-  **non** è API pubblica documentata da Apple (è il metodo usato anche da
-  MonitorControl/Lunar su Apple Silicon, dove non esiste alternativa pubblica per
-  il DDC). Invia solo comandi I2C DDC/CI standard al monitor; nessun accesso
-  privilegiato al sistema. Se preferisci evitarla, disattiva "Luminosità hardware
-  (DDC)" e l'app usa solo la gamma pubblica.
-- `ddcprobe.m` resta uno strumento diagnostico separato e facoltativo.
+- **Software gamma (public CoreGraphics APIs)**: `CGSetDisplayTransferByFormula`
+  and `CGDisplayRestoreColorSyncSettings`. This is the universal compatibility backend.
+- **Hardware DDC/CI (private IOKit API `IOAVService*`)**: used in `BSDDCBackend.m`
+  to adjust the display's real brightness/contrast/sharpness (the same commands
+  as the physical menu, standard DDC/CI VCP). ⚠️ **Transparency note**: `IOAVService*`
+  is **not** a public API documented by Apple (it is also how MonitorControl/Lunar
+  do DDC on Apple Silicon, where no public alternative exists). It sends only
+  standard DDC/CI I2C commands to the display; no privileged access to the system.
+  If you prefer to avoid it, turn off "Hardware brightness (DDC)" and the app
+  uses only the public gamma path.
+- `ddcprobe.m` remains a separate, optional diagnostic tool.
 
-## Dipendenze e provenienza
+## Dependencies and origin
 
-- **Zero dipendenze di terze parti.** Solo framework di sistema: `Cocoa`,
-  `CoreGraphics`, `ApplicationServices`, `IOKit`, `ServiceManagement` (avvio al
-  login), `CoreLocation` (alba/tramonto, opzionale).
-- **Nessun binario precompilato** in questo pacchetto: si compila dai sorgenti con
+- **Zero third-party dependencies.** System frameworks only: `Cocoa`,
+  `CoreGraphics`, `ApplicationServices`, `IOKit`, `ServiceManagement` (launch at
+  login), `CoreLocation` (sunrise/sunset, optional).
+- **No prebuilt binary** in this package: it is compiled from source with
   `clang` (Command Line Tools).
 
-## Firma del codice
+## Code signing
 
-- L'app si firma con un **certificato self-signed locale** (`make-cert.sh`), serve
-  solo a mantenere stabile l'autorizzazione Accessibilità tra le build sulla
-  stessa macchina.
-- La **chiave privata resta nel portachiavi dello sviluppatore e NON è inclusa**
-  in questo pacchetto. Ogni sviluppatore genera la propria.
-- La password del `.p12` in `make-cert.sh` è generata a caso a ogni esecuzione:
-  serve solo a trasportare il `.p12` temporaneo fino all'import nel portachiavi,
-  non viene salvata e non è scritta nel repository.
-- L'import limita l'accesso alla chiave **solo a `codesign`** (`-T /usr/bin/codesign`,
-  **senza** `-A`): nessun'altra app può usare la chiave di firma senza prompt.
-- Il certificato **non** è notarizzato/trusted da Gatekeeper: build locale, non
-  pensata per distribuzione a utenti finali così com'è.
+- The app signs with a **local self-signed certificate** (`make-cert.sh`), only
+  so the Accessibility authorization stays stable across builds on the same machine.
+- The **private key stays in the developer's keychain and is NOT included**
+  in this package. Each developer generates their own.
+- The `.p12` password in `make-cert.sh` is generated at random on every run:
+  it only carries the temporary `.p12` until the keychain import, it is not
+  saved, and it is not written into the repository.
+- The import limits key access **to `codesign` only** (`-T /usr/bin/codesign`,
+  **without** `-A`): no other app can use the signing key without a prompt.
+- The certificate is **not** notarized or trusted by Gatekeeper: a local build,
+  not meant for distribution to end users as it stands.
 
-## Note per chi revisiona
+## Notes for reviewers
 
-- L'autorizzazione Accessibilità è di per sé potente (permetterebbe un tap su tutti
-  i tasti): la garanzia è nel **codice**, dove la mask del tap contiene solo
-  `NSEventTypeSystemDefined`, l'app agisce solo sui tasti luminosità e non
-  salva/trasmette nulla (vedi sopra).
-- Per un controllo completo: leggere `tapCallback`/`install` e `hotKeyHandler`/`registerHotKeys` in `BSEventTap.m` e i
-  comandi DDC in `BSDDCBackend.m`.
+- The Accessibility authorization is powerful on its own (it would allow a tap
+  on every key): the guarantee is in the **code**, where the tap mask contains
+  only `NSEventTypeSystemDefined`, the app acts only on the brightness keys, and
+  it saves or transmits nothing (see above).
+- For a full check: read `tapCallback`/`install` and `hotKeyHandler`/`registerHotKeys` in `BSEventTap.m` and the
+  DDC commands in `BSDDCBackend.m`.
 
-## Comandi di verifica rapida
+## Quick verification commands
 
 ```sh
-# NB: i grep escludono ddcprobe.m, che è uno strumento diagnostico SEPARATO e NON
-# compilato nell'app (build.sh non lo include); usa printf solo lì, a mano.
-grep -rn "URLSession\|CFNetwork\|socket(" --exclude=ddcprobe.m *.m   # atteso: nulla
-grep -rn "IOAVService" BSDDCBackend.m                                # DDC hardware (API privata)
-grep -rn "fopen\|writeToFile\|NSLog\|printf\|fprintf" --exclude=ddcprobe.m *.m  # atteso: nessun logging su file
-grep -rn "os_log" --exclude=ddcprobe.m *.m                          # solo stato del tap e direzione dei tasti luminosità
-grep -rn "osascript\|set dark mode" --exclude=ddcprobe.m *.m         # un solo comando fisso (switch tema)
+# NB: the greps exclude ddcprobe.m, a SEPARATE diagnostic tool that is NOT
+# compiled into the app (build.sh does not include it); it uses printf only there, by hand.
+grep -rn "URLSession\|CFNetwork\|socket(" --exclude=ddcprobe.m *.m   # expected: nothing
+grep -rn "IOAVService" BSDDCBackend.m                                # hardware DDC (private API)
+grep -rn "fopen\|writeToFile\|NSLog\|printf\|fprintf" --exclude=ddcprobe.m *.m  # expected: no logging to a file
+grep -rn "os_log" --exclude=ddcprobe.m *.m                          # tap status and brightness-key direction only
+grep -rn "osascript\|set dark mode" --exclude=ddcprobe.m *.m         # one fixed command (appearance switch)
 ```

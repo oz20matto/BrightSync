@@ -1,0 +1,5 @@
+/* Italian Info.plist strings. Original copy. */
+
+"NSAppleEventsUsageDescription" = "BrightSync usa gli eventi di sistema solo per alternare il tema chiaro/scuro di macOS.";
+"NSLocationUsageDescription" = "BrightSync usa la posizione solo per calcolare l'ora di alba e tramonto per il tono caldo automatico. Resta sul dispositivo, niente rete.";
+"NSLocationWhenInUseUsageDescription" = "BrightSync usa la posizione solo per calcolare l'ora di alba e tramonto per il tono caldo automatico. Resta sul dispositivo, niente rete.";

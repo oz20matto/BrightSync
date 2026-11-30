@@ -2,7 +2,7 @@
 #import "BSDisplay.h"
 #import <IOKit/IOKitLib.h>
 
-// --- API private IOAVService (in IOKit.framework, non nei .h pubblici) ---
+// --- private IOAVService API (in IOKit.framework, not in the public headers) ---
 typedef CFTypeRef IOAVServiceRef;
 extern IOAVServiceRef IOAVServiceCreateWithService(CFAllocatorRef, io_service_t);
 extern IOReturn IOAVServiceWriteI2C(IOAVServiceRef, uint32_t, uint32_t, void *, uint32_t);
@@ -15,25 +15,25 @@ extern IOReturn IOAVServiceReadI2C(IOAVServiceRef, uint32_t, uint32_t, void *, u
 #define DDC_DATA 0x51
 #define MAX_DISPLAYS 16
 
-// Un display agganciato a un servizio DDC. TUTTI i campi sono toccati SOLO sulla
-// coda seriale _q (eccetto display/svc che, una volta creati, non cambiano fino al
-// refresh che gira anch'esso su _q).
+// A display attached to a DDC service. EVERY field is touched ONLY on the
+// serial queue _q (except display/svc which, once created, do not change until
+// refresh, and that also runs on _q).
 typedef struct {
     CGDirectDisplayID display;
     IOAVServiceRef    svc;
     int               maxValue;   // max VCP 0x10 (default 100)
-    int               supported;  // -1 sconosciuto, 0 no, 1 sì
-    int               forced;     // 1 = forzato DDC da profilo monitor
-    int               lastB, lastC, lastS;  // ultimi valori scritti (-1 = mai)
-    int               wantB, wantC, wantS;  // target desiderati per il coalescing (-1 = nessuno)
-    int               dirtyB, dirtyC, dirtyS; // 1 = un flush è già in coda
+    int               supported;  // -1 unknown, 0 no, 1 yes
+    int               forced;     // 1 = DDC forced by a monitor profile
+    int               lastB, lastC, lastS;  // last values written (-1 = never)
+    int               wantB, wantC, wantS;  // targets wanted for coalescing (-1 = none)
+    int               dirtyB, dirtyC, dirtyS; // 1 = a flush is already queued
 } BSLink;
 
 @implementation BSDDCBackend {
     BSLink _links[MAX_DISPLAYS];
     int    _count;
-    dispatch_queue_t _q;                 // seriale: confina TUTTO l'I/O I2C e _links
-    NSMutableSet<NSNumber *> *_driving;   // display pilotati via DDC — SOLO main thread
+    dispatch_queue_t _q;                 // serial: confines ALL I2C I/O and _links
+    NSMutableSet<NSNumber *> *_driving;   // displays driven over DDC — MAIN thread only
 }
 
 - (instancetype)init {
@@ -44,14 +44,14 @@ typedef struct {
     return self;
 }
 
-// ---- I2C DDC/CI (girano SEMPRE su _q) ----
+// ---- I2C DDC/CI (ALWAYS runs on _q) ----
 
 static BOOL ddcWrite(IOAVServiceRef svc, uint8_t cmd, uint16_t value) {
     uint8_t hi = (value >> 8) & 0xFF, lo = value & 0xFF;
     uint8_t chk = 0x6E ^ DDC_DATA ^ 0x84 ^ 0x03 ^ cmd ^ hi ^ lo;
     uint8_t packet[6] = { 0x84, 0x03, cmd, hi, lo, chk };
-    // Doppio ciclo (workaround Apple Silicon, come MonitorControl): "riuscito" =
-    // ALMENO un ciclo a buon fine; la pausa va SOLO fra i due cicli, non dopo l'ultimo.
+    // Two cycles (Apple Silicon workaround, as MonitorControl does): "succeeded" =
+    // AT LEAST one cycle went through; the pause is ONLY between the two cycles, not after the last.
     BOOL ok = NO;
     for (int c = 0; c < 2; c++) {
         if (IOAVServiceWriteI2C(svc, DDC_CHIP, DDC_DATA, packet, sizeof(packet)) == 0) ok = YES;
@@ -66,10 +66,10 @@ static BOOL ddcRead(IOAVServiceRef svc, uint8_t cmd, uint16_t *cur, uint16_t *ma
     usleep(50000);
     uint8_t reply[11] = {0};
     if (IOAVServiceReadI2C(svc, DDC_CHIP, DDC_DATA, reply, sizeof(reply)) != 0) return NO;
-    // Validazione della risposta "Get VCP Feature Reply" (DDC/CI):
-    if (reply[2] != 0x02) return NO;     // non è una risposta VCP
-    if (reply[3] != 0x00) return NO;     // result code (0x01 = VCP non supportato)
-    if (reply[4] != cmd)  return NO;     // eco dell'opcode richiesto (replica corrotta?)
+    // Validate the "Get VCP Feature Reply" (DDC/CI):
+    if (reply[2] != 0x02) return NO;     // not a VCP reply
+    if (reply[3] != 0x00) return NO;     // result code (0x01 = VCP not supported)
+    if (reply[4] != cmd)  return NO;     // echo of the requested opcode (corrupt reply?)
     if (max) *max = (uint16_t)(reply[6] << 8 | reply[7]);
     if (cur) *cur = (uint16_t)(reply[8] << 8 | reply[9]);
     return YES;
@@ -84,8 +84,8 @@ static long numFromDict(CFDictionaryRef d, CFStringRef key) {
     return v;
 }
 
-// Risale i parent dal DCPAVServiceProxy finché trova "DisplayAttributes"
-// e ne estrae ProductID / LegacyManufacturerID / SerialNumber.
+// Walk parents up from the DCPAVServiceProxy until "DisplayAttributes"
+// and read ProductID / LegacyManufacturerID / SerialNumber from it.
 static BOOL productAttrsForService(io_service_t start, long *productID, long *vendorID, long *serial) {
     io_registry_entry_t e = start;
     IOObjectRetain(e);
@@ -112,7 +112,7 @@ static BOOL productAttrsForService(io_service_t start, long *productID, long *ve
     return found;
 }
 
-// Candidato servizio DDC esterno con i suoi attributi prodotto.
+// External DDC service candidate, with its product attributes.
 typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasAttrs; } BSCand;
 
 - (void)freeLinksOnQueue {
@@ -127,7 +127,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
 - (void)refreshOnQueue {
     [self freeLinksOnQueue];
 
-    // 1) display esterni controllabili (no integrato, no mirror)
+    // 1) controllable external displays (no built-in, no mirror)
     uint32_t dn = 0;
     CGGetActiveDisplayList(0, NULL, &dn);
     CGDirectDisplayID all[MAX_DISPLAYS];
@@ -136,15 +136,15 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     for (uint32_t i = 0; i < dn && en < MAX_DISPLAYS; i++)
         if (BSIsControllableExternal(all[i])) ids[en++] = all[i];
 
-    // 2) candidati servizio DDC (DCPAVServiceProxy Location=External)
+    // 2) DDC service candidates (DCPAVServiceProxy Location=External)
     BSCand cands[MAX_DISPLAYS]; int cn = 0;
     io_registry_entry_t root = IORegistryGetRootEntry(kIOMainPortDefault);
     io_iterator_t iter = 0;
     IORegistryEntryCreateIterator(root, kIOServicePlane, kIORegistryIterateRecursively, &iter);
-    if (root) IOObjectRelease(root);     // da rilasciare per il chiamante (era un leak)
+    if (root) IOObjectRelease(root);     // release it for the caller (it was a leak)
     io_service_t entry;
-    // NB: la guardia sulla capacità va PRIMA di IOIteratorNext, altrimenti l'ultimo
-    // io_service_t restituito a capacità piena non verrebbe rilasciato (leak).
+    // NB: the capacity guard goes BEFORE IOIteratorNext, otherwise the last
+    // io_service_t returned at full capacity would not be released (leak).
     while (cn < MAX_DISPLAYS && (entry = IOIteratorNext(iter))) {
         io_name_t cls;
         if (IOObjectGetClass(entry, cls) == KERN_SUCCESS && strcmp(cls, "DCPAVServiceProxy") == 0) {
@@ -165,7 +165,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     }
     if (iter) IOObjectRelease(iter);
 
-    // 3) aggancio: per ogni display esterno, trova il candidato per vendor/modello/seriale
+    // 3) attach: for each external display, find the candidate by vendor/model/serial
     BOOL usedCand[MAX_DISPLAYS] = {0};
     for (uint32_t i = 0; i < en && _count < MAX_DISPLAYS; i++) {
         long v = CGDisplayVendorNumber(ids[i]);
@@ -179,11 +179,11 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
             BOOL serialOK = (cands[c].serial    == s) || cands[c].serial    <= 0 || s == 0;
             if (vendorOK && modelOK && serialOK) { best = c; break; }
         }
-        // fallback: se 1 display e 1 candidato, accoppia comunque
+        // fallback: if there is 1 display and 1 candidate, pair them anyway
         if (best < 0 && en == 1 && cn == 1 && !usedCand[0]) best = 0;
-        // fallback per ordine, MA solo fra candidati senza attributi in conflitto:
-        // non agganciare un candidato il cui vendor/modello è noto e DIVERSO dal
-        // display (eviterebbe di pilotare il monitor sbagliato in multi-monitor).
+        // order fallback, BUT only among candidates with no conflicting attributes:
+        // do not attach a candidate whose vendor/model is known and DIFFERENT from the
+        // display (that would drive the wrong monitor in a multi-monitor setup).
         if (best < 0)
             for (int c = 0; c < cn; c++) {
                 if (usedCand[c]) continue;
@@ -195,7 +195,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
         if (best >= 0) {
             usedCand[best] = YES;
             _links[_count].display   = ids[i];
-            _links[_count].svc       = cands[best].svc;  // ownership trasferita
+            _links[_count].svc       = cands[best].svc;  // ownership transferred
             _links[_count].maxValue  = 100;
             _links[_count].supported = -1;
             _links[_count].forced    = 0;
@@ -205,7 +205,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
             _count++;
         }
     }
-    // rilascia i candidati non agganciati
+    // release the candidates that were not attached
     for (int c = 0; c < cn; c++) if (!usedCand[c] && cands[c].svc) CFRelease(cands[c].svc);
 }
 
@@ -214,7 +214,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     return NULL;
 }
 
-// Aggiorna la cache main-thread dei display pilotati e notifica se cambia.
+// Update the main-thread cache of driven displays and notify if it changed.
 - (void)publishDriving:(CGDirectDisplayID)display on:(BOOL)on {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSNumber *k = @(display);
@@ -225,12 +225,12 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     });
 }
 
-// Determina (una volta) se il link è pilotabile via DDC. Gira su _q.
+// Decide (once) whether the link can be driven over DDC. Runs on _q.
 - (BOOL)ensureSupportedOnQueue:(BSLink *)l {
     if (l->supported == 1) return YES;
     if (self.forceWriteOnly || l->forced) {
-        // write-only: le letture sono inaffidabili. Lettura del max best-effort
-        // (validata); se fallisce si tiene il default — niente blocco, niente garbage.
+        // write-only: reads are unreliable. Best-effort read of the max
+        // (validated); on failure keep the default — no stall, no garbage.
         if (l->supported != 1) {
             uint16_t cur = 0, mx = 0;
             if (ddcRead(l->svc, VCP_BRIGHTNESS, &cur, &mx) && mx > 0) l->maxValue = mx;
@@ -239,8 +239,8 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
         }
         return YES;
     }
-    if (l->supported == 0) return NO;    // già provato e fallito: non ri-probare
-    // auto: una lettura riuscita e VALIDA di 0x10 = supportato (monitor "educati").
+    if (l->supported == 0) return NO;    // already tried and failed: do not probe again
+    // auto: one successful, VALID read of 0x10 = supported ("polite" displays).
     uint16_t cur = 0, mx = 0;
     BOOL ok = NO;
     for (int retry = 0; retry < 5 && !ok; retry++) { ok = ddcRead(l->svc, VCP_BRIGHTNESS, &cur, &mx); if (!ok) usleep(50000); }
@@ -250,10 +250,10 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     return ok;
 }
 
-// ---- API pubblica non bloccante (l'I/O vero avviene su _q) ----
+// ---- public API that does not block (the real I/O happens on _q) ----
 
 - (BOOL)supportsDisplay:(CGDirectDisplayID)display {
-    return [_driving containsObject:@(display)];     // cache main-thread
+    return [_driving containsObject:@(display)];     // main-thread cache
 }
 
 - (void)enqueueVCP:(uint8_t)vcp value:(int)value forDisplay:(CGDirectDisplayID)display {
@@ -268,8 +268,8 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
         else if (vcp == VCP_CONTRAST) { want = &l->wantC; dirty = &l->dirtyC; }
         else                          { want = &l->wantS; dirty = &l->dirtyS; }
         *want = v;
-        // coalescing: durante un trascinamento si scrive solo l'ULTIMO valore, non
-        // tutti gli intermedi (un solo flush in coda per "raffica").
+        // coalescing: while dragging, write only the LAST value, not
+        // every intermediate one (a single queued flush for each "burst").
         if (!*dirty) {
             *dirty = 1;
             dispatch_async(self->_q, ^{ [self flushVCP:vcp forDisplay:display]; });
@@ -286,9 +286,9 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
     else                          { want = &l->wantS; dirty = &l->dirtyS; last = &l->lastS; }
     *dirty = 0;
     int v = *want;
-    if (v < 0 || v == *last) return;                 // niente da scrivere / già a valore
+    if (v < 0 || v == *last) return;                 // nothing to write / already at that value
     uint16_t out = (vcp == VCP_BRIGHTNESS) ? (uint16_t)lround(v / 100.0 * l->maxValue)
-                                           : (uint16_t)v;   // contrasto/nitidezza: raw già scalato
+                                           : (uint16_t)v;   // contrast/sharpness: raw value, already scaled
     if (ddcWrite(l->svc, vcp, out)) *last = v;
 }
 
@@ -319,7 +319,7 @@ typedef struct { IOAVServiceRef svc; long productID, vendorID, serial; BOOL hasA
 }
 
 - (void)dealloc {
-    // svolge l'eventuale coda e libera i servizi sulla coda dedicata
+    // drain any queued work and free the services on the dedicated queue
     dispatch_sync(_q, ^{ [self freeLinksOnQueue]; });
 }
 

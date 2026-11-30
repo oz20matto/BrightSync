@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Compila BrightSync.m e crea il bundle BrightSync.app (menu-bar only).
-# NB: il bundle identifier resta com.local.brightsync DI PROPOSITO: così il
-# permesso Accessibilità e le impostazioni salvate restano validi dopo il rename.
+# Compile BrightSync and build the BrightSync.app bundle (menu-bar only).
+# NB: the bundle identifier stays com.local.brightsync ON PURPOSE, so the
+# Accessibility permission and saved settings stay valid after the rename.
 set -e
 cd "$(dirname "$0")"
 
@@ -24,58 +24,68 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key>      <string>BrightSync</string>
   <key>CFBundleIconFile</key>        <string>BrightSync</string>
   <key>CFBundlePackageType</key>     <string>APPL</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>LSMinimumSystemVersion</key>  <string>12.0</string>
   <key>LSUIElement</key>             <true/>
   <key>NSPrincipalClass</key>        <string>NSApplication</string>
-  <key>NSAppleEventsUsageDescription</key><string>BrightSync usa gli eventi di sistema solo per alternare il tema chiaro/scuro di macOS.</string>
-  <key>NSLocationUsageDescription</key><string>BrightSync usa la posizione solo per calcolare l'ora di alba e tramonto per il tono caldo automatico. Resta sul dispositivo, niente rete.</string>
-  <key>NSLocationWhenInUseUsageDescription</key><string>BrightSync usa la posizione solo per calcolare l'ora di alba e tramonto per il tono caldo automatico. Resta sul dispositivo, niente rete.</string>
+  <key>NSAppleEventsUsageDescription</key><string>BrightSync uses system events only to switch the macOS light and dark appearance.</string>
+  <key>NSLocationUsageDescription</key><string>BrightSync uses your location only to calculate sunrise and sunset for automatic warmth. It stays on the device and never goes over the network.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>BrightSync uses your location only to calculate sunrise and sunset for automatic warmth. It stays on the device and never goes over the network.</string>
   <key>NSHumanReadableCopyright</key><string>Ozon LLP · ozonllp.com</string>
 </dict>
 </plist>
 PLIST
 
-# -mmacosx-version-min=12.0: il minos del binario deve combaciare con
-# LSMinimumSystemVersion del plist, altrimenti dyld rifiuta l'app sui macOS più
-# vecchi di quello di compilazione (anche se il codice gira). Senza, le guardie
-# @available(macOS 13.0,*) sarebbero codice morto.
+# -mmacosx-version-min=12.0: the binary's minos must match the plist
+# LSMinimumSystemVersion, or dyld rejects the app on macOS versions older
+# than the one it was built on (even when the code would run). Without it, the
+# @available(macOS 13.0,*) guards would be dead code.
 clang -fobjc-arc -O2 -mmacosx-version-min=12.0 -framework Cocoa -framework CoreGraphics -framework ApplicationServices -framework Carbon -framework IOKit -framework ServiceManagement -framework CoreLocation -framework QuartzCore \
   -o "$MACOS/BrightSync" \
   main.m BSAppDelegate.m BSEngine.m BSGammaBackend.m BSDDCBackend.m BSMonitorProfile.m BSEventTap.m BSSolar.m
 
-# risorse: icona app (.icns) + logo per la barra dei menu
+# resources: app icon (.icns) + menu-bar logo
 [ -f BrightSync.icns ] && cp BrightSync.icns "$RES/BrightSync.icns"
 [ -f logo-app.png ]   && cp logo-app.png   "$RES/logo-app.png"
 
-# profili monitor built-in (auto-DDC e altre ottimizzazioni per-modello)
+# built-in monitor profiles (auto-DDC and other per-model tuning)
 if [ -d Profiles ]; then
   mkdir -p "$RES/Profiles"
   cp Profiles/*.json "$RES/Profiles/" 2>/dev/null || true
 fi
 
-# firma: certificato stabile (permesso persistente tra le build), altrimenti ad-hoc
+# localized strings (English is the base language; Italian overrides)
+if [ -d Localization ]; then
+  for lp in Localization/*.lproj; do
+    dest="$RES/$(basename "$lp")"
+    mkdir -p "$dest"
+    cp "$lp"/*.strings "$dest/" 2>/dev/null || true
+  done
+fi
+
+# signature: stable certificate (permission persists across builds), otherwise ad-hoc
 IDENTITY="BrightSync Self-Signed"
 if security find-identity 2>/dev/null | grep -q "$IDENTITY"; then
-  codesign --force --sign "$IDENTITY" "$APP" >/dev/null 2>&1 && echo "firmato con \"$IDENTITY\""
+  codesign --force --sign "$IDENTITY" "$APP" >/dev/null 2>&1 && echo "signed with \"$IDENTITY\""
 else
   codesign --force --sign - "$APP" >/dev/null 2>&1 || true
-  echo "firma ad-hoc (cert stabile assente: lancia ./make-cert.sh)"
+  echo "ad-hoc signature (stable cert missing: run ./make-cert.sh)"
 fi
 
 echo "OK -> $APP"
 
-# Se l'app è già installata in /Applications (percorso stabile per il permesso
-# Accessibilità), aggiorna anche quella copia. Non forza l'installazione: copia
-# solo se esiste già. NB: si chiude l'istanza in esecuzione PRIMA di rimpiazzare
-# il bundle (rimuovere l'eseguibile di un processo attivo lo terminerebbe), poi
-# si riavvia, così l'app gira sempre la versione appena compilata.
+# If the app is already installed in /Applications (the stable path for the
+# Accessibility permission), update that copy too. Do not force an install:
+# copy only when it is already there. NB: quit the running instance BEFORE
+# replacing the bundle (removing a live executable would kill it), then relaunch,
+# so the app is always the build that just finished.
 if [ -d "/Applications/BrightSync.app" ]; then
   WAS_RUNNING=$(pgrep -x BrightSync >/dev/null && echo yes || echo no)
-  # pkill esce 1 se non c'è nessun processo (app chiusa): solo quello si ignora
+  # pkill exits 1 when no process exists (app not running): ignore only that
   pkill -x BrightSync 2>/dev/null || { rc=$?; [ "$rc" -eq 1 ] || exit "$rc"; }; sleep 0.4
-  # aggiornamento IN-PLACE (rsync), senza rm: cancellare il bundle farebbe
-  # purgare a macOS il permesso Accessibilità concesso. Così invece resta.
+  # IN-PLACE update (rsync), no rm: deleting the bundle would make macOS
+  # purge the Accessibility permission already granted. This way it stays.
   rsync -a --delete "$APP/" "/Applications/BrightSync.app/" \
-    && echo "aggiornata /Applications/BrightSync.app (in-place)"
-  if [ "$WAS_RUNNING" = "yes" ]; then open "/Applications/BrightSync.app"; echo "riavviata"; fi
+    && echo "updated /Applications/BrightSync.app (in place)"
+  if [ "$WAS_RUNNING" = "yes" ]; then open "/Applications/BrightSync.app"; echo "relaunched"; fi
 fi

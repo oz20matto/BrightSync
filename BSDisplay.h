@@ -1,10 +1,10 @@
-// BSDisplay — helper condiviso per decidere quali display sono "esterni e
-// controllabili". Header-only (static inline) così non serve toccare build.sh.
+// BSDisplay — shared helper that decides which displays are "external and
+// controllable". Header-only (static inline) so build.sh does not need to change.
 //
-// Esclude: il display integrato e i display in MIRROR (un mirror non ha un proprio
-// servizio DDC e non va contato due volte). NB: i display puramente virtuali
-// (AirPlay/Sidecar) non sono ancora filtrati qui — richiederebbe l'API privata
-// CoreDisplay; è un TODO per la compatibilità multi-monitor pubblica.
+// Excludes the built-in display and displays that are MIRRORING (a mirror has no
+// DDC service of its own and must not be counted twice). Purely virtual displays
+// (AirPlay/Sidecar) are not filtered here yet — that needs the private
+// CoreDisplay API; it is a TODO for public multi-monitor support.
 
 #ifndef BSDISPLAY_H
 #define BSDISPLAY_H
@@ -13,7 +13,7 @@
 
 static inline BOOL BSIsControllableExternal(CGDirectDisplayID d) {
     if (CGDisplayIsBuiltin(d)) return NO;
-    if (CGDisplayMirrorsDisplay(d) != kCGNullDirectDisplay) return NO;  // è un mirror
+    if (CGDisplayMirrorsDisplay(d) != kCGNullDirectDisplay) return NO;  // it is a mirror
     return YES;
 }
 

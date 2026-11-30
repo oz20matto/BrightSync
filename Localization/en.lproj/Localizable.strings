@@ -1,0 +1,2 @@
+/* English is the development language. Keys are the English source strings,
+   so this table stays empty and macOS still selects en when English is listed ahead of Italian. */

@@ -4,9 +4,9 @@
 
 #define FLOOR_LEVEL 0.08
 #define MAX_DISPLAYS 16
-#define NEUTRAL_KELVIN 6500.0   // a questa temperatura nessuna virata
+#define NEUTRAL_KELVIN 6500.0   // no tint at this temperature
 
-// Temperatura colore (corpo nero) -> moltiplicatori RGB 0..1 (approx. Tanner Helland).
+// Color temperature (black body) -> RGB multipliers 0..1 (approx. Tanner Helland).
 static void kelvinToRGB(double K, double *r, double *g, double *b) {
     double t = K / 100.0, R, G, B;
     R = (t <= 66) ? 255.0 : 329.698727446 * pow(t - 60, -0.1332047592);
@@ -26,7 +26,7 @@ static void kelvinToRGB(double K, double *r, double *g, double *b) {
 - (void)applyBrightness:(double)brightness kelvin:(double)kelvin toDisplay:(CGDirectDisplayID)display {
     double b = brightness / 100.0;
     CGGammaValue base = (CGGammaValue)(FLOOR_LEVEL + (1.0 - FLOOR_LEVEL) * b);
-    // virata = temperatura target relativa al neutro 6500K (così kelvin=6500 -> 1,1,1)
+    // tint = target temperature relative to the 6500K neutral (so kelvin=6500 -> 1,1,1)
     double r, g, bl, r0, g0, b0;
     kelvinToRGB(kelvin, &r, &g, &bl);
     kelvinToRGB(NEUTRAL_KELVIN, &r0, &g0, &b0);

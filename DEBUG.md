@@ -1,103 +1,104 @@
-# BrightSync — Architettura, diagnostica e troubleshooting
+# BrightSync — Architecture, diagnostics, and troubleshooting
 
-Documento tecnico per sviluppatori. Nessun dato personale o specifico di una
-macchina.
+Technical notes for developers. No personal data and nothing specific to one
+machine.
 
-## Architettura (moduli)
+## Architecture (modules)
 
-| Modulo | Responsabilità |
+| Module | Responsibility |
 |--------|----------------|
-| `main.m` | bootstrap `NSApplication` (accessory) |
-| `BSAppDelegate` | UI: status item + popover con layout dinamico (`relayout`) |
-| `BSEngine` | stato (lum/contrasto/nitidezza/caldo), persistenza, caldo **e luminosità** automatici, scelta backend per-display |
+| `main.m` | `NSApplication` bootstrap (accessory) |
+| `BSAppDelegate` | UI: status item + popover with dynamic layout (`relayout`) |
+| `BSEngine` | state (brightness/contrast/sharpness/warmth), persistence, automatic warmth **and brightness**, per-display backend choice |
 | `BSGammaBackend` | gamma table (`CGSetDisplayTransferByFormula`) + Kelvin |
-| `BSDDCBackend` | DDC/CI via `IOAVService` (VCP 0x10/0x12/0x87) + matching display↔servizio |
-| `BSMonitorProfile` | profili monitor JSON (match per vendor/model, capacità) |
-| `BSEventTap` | tasti luminosità (media-key NX_SYSDEFINED + F14/F15) |
-| `BSSolar` | alba/tramonto (modalità 3 di caldo/luminosità automatici, via CoreLocation) |
+| `BSDDCBackend` | DDC/CI via `IOAVService` (VCP 0x10/0x12/0x87) + display↔service matching |
+| `BSMonitorProfile` | JSON monitor profiles (match by vendor/model, capabilities) |
+| `BSEventTap` | brightness keys (NX_SYSDEFINED media keys + F14/F15) |
+| `BSSolar` | sunrise/sunset (mode 3 of automatic warmth/brightness, via CoreLocation) |
 
-## Come funziona
+## How it works
 
-1. **Enumerazione display** — `CGGetActiveDisplayList`; si saltano gli integrati
-   (`CGDisplayIsBuiltin`). Si agisce sugli **esterni**.
-2. **Backend ibrido per-display** — per ogni monitor `BSEngine` sceglie:
-   - **DDC** se supportato (probe in lettura, oppure forzato da profilo/UI):
-     luminosità via VCP `0x10`, contrasto `0x12`, nitidezza `0x87`; il tono caldo
-     resta sulla gamma (brightness gamma = 100, solo virata colore);
-   - **gamma** altrimenti: luminosità + caldo insieme (fallback universale).
-3. **Tono caldo in Kelvin** — `BSGammaBackend` converte la temperatura target in
-   moltiplicatori RGB (corpo nero, Tanner Helland), ancorati al neutro 6500K
-   (warmth 0 = nessuna virata). `BSEngine` mappa warmth 0–100 ↔ 6500–2700K lineare
-   in mired.
-4. **Profili monitor** — `BSMonitorProfile` carica i JSON dal bundle e dalla
-   cartella utente; il match (vendor/model) può forzare il DDC e dichiarare quali
-   controlli esporre, con scale per-controllo (`controlsMax`).
-5. **Tasti luminosità** — `CGEventTap` (sessione) **solo** su `NSEventTypeSystemDefined`
-   per i media-key Apple (codici 2/3), che consuma; il resto passa invariato. F14/F15
-   (107/113) sono scorciatoie globali `RegisterEventHotKey` senza modificatori
-   (funzionano anche con l'input sicuro attivo). Il tap richiede **Accessibilità**.
-6. **Caldo e luminosità automatici** — `BSEngine.updateAutoWarmth` /
-   `updateAutoBrightness` (+ `effectiveBrightness`): modalità *tema scuro* (osserva
-   `AppleInterfaceThemeChangedNotification`), *orari* (timer al minuto) o
-   *alba/tramonto* (`BSSolar` + `CoreLocation`, posizione in cache). Di notte la
-   luminosità scende gradualmente e il tono si scalda; di giorno risale.
-7. **Persistenza** — tutte le impostazioni in `NSUserDefaults`, riapplicate
-   all'avvio.
-8. **Switch tema chiaro/scuro** — `osascript` su *System Events* **in background**
-   (non blocca il main); richiede **Automazione**.
-9. **DDC fuori dal main thread** — tutto l'I/O I2C (lento) gira su una coda seriale
-   dedicata in `BSDDCBackend`; i metodi pubblici sono non-bloccanti (scritture
-   coalescate), così il callback dell'event tap non viene mai rallentato.
+1. **Display enumeration** — `CGGetActiveDisplayList`; built-in displays are skipped
+   (`CGDisplayIsBuiltin`). It acts on **external** displays.
+2. **Hybrid per-display backend** — for each display `BSEngine` chooses:
+   - **DDC** when supported (a read probe, or forced by a profile/the UI):
+     brightness via VCP `0x10`, contrast `0x12`, sharpness `0x87`; warmth stays
+     on the gamma (gamma brightness = 100, color tint only);
+   - **gamma** otherwise: brightness + warmth together (universal fallback).
+3. **Warmth in Kelvin** — `BSGammaBackend` turns the target temperature into
+   RGB multipliers (black body, Tanner Helland), anchored at the 6500K neutral
+   (warmth 0 = no tint). `BSEngine` maps warmth 0–100 ↔ 6500–2700K, linear in
+   mired.
+4. **Monitor profiles** — `BSMonitorProfile` loads JSON from the bundle and from
+   the user folder; the match (vendor/model) can force DDC and declare which
+   controls to expose, with a per-control scale (`controlsMax`).
+5. **Brightness keys** — a session `CGEventTap` **only** on `NSEventTypeSystemDefined`
+   for the Apple media keys (codes 2/3), which it consumes; everything else passes
+   through unchanged. F14/F15 (107/113) are global `RegisterEventHotKey` shortcuts
+   with no modifiers (they also work while secure input is on). The tap requires
+   **Accessibility**.
+6. **Automatic warmth and brightness** — `BSEngine.updateAutoWarmth` /
+   `updateAutoBrightness` (+ `effectiveBrightness`): *Dark mode* (watches
+   `AppleInterfaceThemeChangedNotification`), *Schedule* (a one-minute timer), or
+   *Dawn/dusk* (`BSSolar` + `CoreLocation`, location cached). At night the
+   brightness eases down and the tint warms; by day it comes back up.
+7. **Persistence** — every setting lives in `NSUserDefaults` and is reapplied
+   at launch.
+8. **Light/dark appearance switch** — `osascript` against *System Events* **in the background**
+   (it does not block main); requires **Automation**.
+9. **DDC off the main thread** — all I2C I/O (slow) runs on a dedicated serial
+   queue in `BSDDCBackend`; the public methods do not block (writes are
+   coalesced), so the event-tap callback is never slowed down.
 
-## DDC/CI: scritture vs letture
+## DDC/CI: writes vs reads
 
-Su Apple Silicon (`IOAVService`) le **scritture** DDC sono affidabili, le
-**letture** spesso no (su molti Samsung falliscono del tutto). Per questo il
-supporto DDC non si rileva solo in lettura: c'è la modalità **forza DDC**
-(write-only), attivabile da profilo monitor o dall'interruttore in Impostazioni.
-Lo strumento `ddcprobe.m` resta utile per verificare a mano se un monitor risponde:
+On Apple Silicon (`IOAVService`) DDC **writes** are reliable and **reads** often
+are not (on many Samsungs they fail entirely). That is why DDC support is not
+detected by reading alone: there is a **force DDC** mode (write-only), turned on
+by a monitor profile or by the switch in Settings.
+The `ddcprobe.m` tool is still useful to check by hand whether a display responds:
 
 ```sh
 clang -fobjc-arc -framework Foundation -framework IOKit -o ddcprobe ddcprobe.m
-./ddcprobe   # cambia la luminosità via DDC e dice quali display rispondono
+./ddcprobe   # changes brightness over DDC and reports which displays respond
 ```
 
-Se i monitor **non** cambiano con `ddcprobe`, il DDC lì non è usabile → BrightSync
-ricade automaticamente sulla gamma.
+If the displays do **not** change under `ddcprobe`, DDC is not usable there → BrightSync
+falls back to gamma on its own.
 
-## Requisiti di build
+## Build requirements
 
 - macOS 12+; `xcode-select --install` (Command Line Tools).
-- `make-cert.sh` (firma stabile), `make-icon.sh` (icone), `build.sh` (compila).
-- ImageMagick facoltativo (icona barra con sfondo trasparente; altrimenti fallback `sips`).
+- `make-cert.sh` (stable signature), `make-icon.sh` (icons), `build.sh` (compile).
+- ImageMagick is optional (menu-bar icon with a transparent background; otherwise the `sips` fallback).
 
 ## Troubleshooting
 
-| Sintomo | Causa / soluzione |
+| Symptom | Cause / fix |
 |--------|-------------------|
-| I media-key luminosità non fanno nulla | Permesso Accessibilità non attivo (F14/F15 non ne hanno bisogno). Menù → *"Concedi permesso Accessibilità…"* e attiva l'app in *Impostazioni → Privacy e sicurezza → Accessibilità*. Dopo aver concesso, l'app **aggancia il tap automaticamente entro ~2s** (poll `AXIsProcessTrusted`): **niente riavvio**. |
-| Permesso concesso ma i tasti ancora muti | La tastiera potrebbe mandare i tasti come F14/F15 invece dei media-key — gestiti da `BSEventTap` con `RegisterEventHotKey` (log: «scorciatoie F14/F15 registrate»). Controlla con `log show --last 1d --predicate 'subsystem == "com.local.brightsync"'`. |
-| Il permesso si perde a ogni build | Due cause: (1) firma ad-hoc invece del cert stabile → lancia `./make-cert.sh`; (2) il bundle installato viene **cancellato** prima di ricopiarlo: cancellare un'app fa **purgare a macOS la sua voce TCC**. `build.sh` aggiorna `/Applications` **in-place** (`rsync`, niente `rm -rf`) proprio per questo. |
-| Il permesso si perde dopo un reboot | App su **volume esterno**: la TCC è instabile. Installa in `/Applications` (disco interno). |
-| Contrasto/nitidezza non compaiono | Sono mostrati solo se un profilo monitor li dichiara e il DDC è attivo. Aggiungi un profilo JSON per il tuo monitor (vedi README). |
-| Nitidezza fuori scala / valori assurdi | La scala DDC del controllo non è 0–100: imposta `controlsMax` nel profilo (es. C49HG9x: sharpness 25 = OSD ×4). |
-| La luminosità si resetta dopo logout/riavvio | La gamma viene azzerata dal sistema al logout. L'app la riapplica all'avvio (utile abbinare l'avvio al login). |
-| Lo schermo è troppo scuro e ho chiuso l'app | Riavvia l'app e alza, oppure menù → *"Ripristina (neutro, 100%)"* (`CGDisplayRestoreColorSyncSettings`). |
-| Nessun monitor esterno rilevato | L'app salta i display integrati; verifica che gli esterni siano attivi (`CGGetActiveDisplayList`). |
-| Conflitto con altre app di luminosità (es. Lunar/MonitorControl) | Possono sovrascrivere la gamma. Chiudine una. |
-| Lo switch tema non fa nulla / chiede un permesso | Serve **Automazione → System Events**: *Impostazioni → Privacy e sicurezza → Automazione*. Al primo click macOS chiede conferma. |
+| Brightness media keys do nothing | Accessibility permission is off (F14/F15 do not need it). Menu → *"Grant Accessibility permission…"* and enable the app in *System Settings → Privacy & Security → Accessibility*. After you grant it, the app **attaches the tap on its own within ~2s** (poll `AXIsProcessTrusted`): **no restart**. |
+| Permission granted but the keys are still dead | The keyboard may be sending the keys as F14/F15 instead of media keys — handled by `BSEventTap` via `RegisterEventHotKey` (log: "F14/F15 shortcuts registered"). Check with `log show --last 1d --predicate 'subsystem == "com.local.brightsync"'`. |
+| The permission is lost on every build | Two causes: (1) an ad-hoc signature instead of the stable cert → run `./make-cert.sh`; (2) the installed bundle is **deleted** before it is copied back: deleting an app makes **macOS purge its TCC entry**. `build.sh` updates `/Applications` **in place** (`rsync`, no `rm -rf`) for exactly this reason. |
+| The permission is lost after a reboot | The app is on an **external volume**: TCC is unreliable there. Install it in `/Applications` (the internal disk). |
+| Contrast/sharpness never appear | They show up only when a monitor profile declares them and DDC is on. Add a JSON profile for your display (see README). |
+| Sharpness is off the scale / the values look wrong | The control's DDC scale is not 0–100: set `controlsMax` in the profile (e.g. C49HG9x: sharpness 25 = OSD ×4). |
+| Brightness resets after logout/restart | The system clears the gamma at logout. The app reapplies it at launch (pairing that with launch at login helps). |
+| The screen is too dark and I quit the app | Relaunch and raise it, or menu → *"Reset"* (neutral, 100%) (`CGDisplayRestoreColorSyncSettings`). |
+| No external display detected | The app skips built-in displays; check that the external ones are active (`CGGetActiveDisplayList`). |
+| Conflict with another brightness app (e.g. Lunar/MonitorControl) | They can overwrite the gamma. Quit one of them. |
+| The appearance switch does nothing / asks for a permission | **Automation → System Events** is required: *System Settings → Privacy & Security → Automation*. macOS asks the first time you click. |
 
-## Verifica permesso da terminale
+## Check the permission from the terminal
 
 ```sh
-# requisito di firma designato (deve ancorare al certificato, non al cdhash):
+# designated signing requirement (it must anchor to the certificate, not the cdhash):
 codesign -d -r- BrightSync.app
-# atteso: identifier "<bundle-id>" and certificate leaf = H"…"
+# expected: identifier "<bundle-id>" and certificate leaf = H"…"
 ```
 
-## Note di progetto
+## Project notes
 
-- Bundle identifier mantenuto costante anche dopo eventuali rinomine, così
-  l'autorizzazione Accessibilità e le impostazioni salvate non si perdono.
-- Il valore VCP di luminosità (per il probe DDC) è `0x10`; pacchetto I2C su Apple
-  Silicon: chip `0x37`, data `0x51`, checksum con seed `0x6E ^ 0x51`.
+- The bundle identifier is kept constant across any rename, so the Accessibility
+  authorization and the saved settings are not lost.
+- The brightness VCP value (for the DDC probe) is `0x10`; the I2C packet on Apple
+  Silicon uses chip `0x37`, data `0x51`, checksum seeded with `0x6E ^ 0x51`.

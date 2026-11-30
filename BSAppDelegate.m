@@ -8,28 +8,28 @@ static BOOL systemIsDark(void) {
     return s && [s caseInsensitiveCompare:@"Dark"] == NSOrderedSame;
 }
 
-// Vista con origine in alto a sinistra, per layout dall'alto verso il basso.
+// Top-left origin, so layout runs from the top down.
 @interface FlippedView : NSView @end
 @implementation FlippedView - (BOOL)isFlipped { return YES; } @end
 
 #define POPOVER_W 300
 #define MARGIN    16
 
-// Preset attività: luminosità/contrasto/nitidezza in %, temperatura colore in
-// KELVIN. I controlli non supportati dal monitor vengono ignorati dall'engine.
-// Valori basati su linee guida di calibrazione (RTINGS, eye-strain): nitidezza
-// bassa per evitare aloni; contrasto 65–75%; film e gaming a 6500K (fedeltà /
-// colori puri), lavoro 6000K (comfort diurno), notte 5000K (bianco-caldo leggero —
-// volutamente non troppo arancio sul wide-gamut C49HG9x, cfr. nightKelvin).
-// NB: la nitidezza "giusta" dipende dal pannello: su display grandi a bassa
-// densità (es. C49HG9x 49", ~81 ppi) sotto ~60 si vede sfocato; questi valori
-// stanno sopra quella soglia.
+// Activity presets: brightness/contrast/sharpness in percent, color temperature
+// in KELVIN. Controls the display does not support are ignored by the engine.
+// Values follow calibration guidance (RTINGS, eye strain): keep sharpness low
+// to avoid halos; contrast 65–75%; movie and gaming at 6500K (accuracy /
+// pure color), work at 6000K (daytime comfort), night at 5000K (a lightly warm
+// white — deliberately not too orange on the wide-gamut C49HG9x; see nightKelvin).
+// The "right" sharpness depends on the panel: on large low-density displays
+// (for example the 49" C49HG9x, ~81 ppi) anything under ~60 looks soft; these
+// values stay above that threshold.
 typedef struct { const char *name; double b, c, s, kelvin; } BSPreset;
 static const BSPreset kPresets[] = {
-    { "Lavoro", 65, 70, 65, 6000 },
-    { "Film",   80, 75, 60, 6500 },
+    { "Work",   65, 70, 65, 6000 },
+    { "Movie",  80, 75, 60, 6500 },
     { "Gaming", 85, 75, 70, 6500 },
-    { "Notte",  30, 65, 65, 5000 },
+    { "Night",  30, 65, 65, 5000 },
 };
 #define BS_PRESET_COUNT 4
 
@@ -42,12 +42,12 @@ static const BSPreset kPresets[] = {
 @property (strong) FlippedView *content;
 @property (strong) NSImageView *logoView;
 @property (strong) NSArray<NSButton *> *presetButtons;
-// slider + etichette
+// sliders + labels
 @property (strong) NSTextField *brightLabel;  @property (strong) NSSlider *brightSlider;
 @property (strong) NSTextField *contrastLabel; @property (strong) NSSlider *contrastSlider;
 @property (strong) NSTextField *sharpLabel;    @property (strong) NSSlider *sharpSlider;
 @property (strong) NSTextField *warmthLabel;   @property (strong) NSSlider *warmthSlider;
-// impostazioni (a comparsa)
+// settings (revealed on demand)
 @property (strong) NSButton *settingsButton;
 @property (strong) NSTextField *darkLabel;     @property (strong) NSSwitch *darkSwitch;
 @property (strong) NSTextField *ddcLabel;      @property (strong) NSSwitch *ddcSwitch;
@@ -58,14 +58,14 @@ static const BSPreset kPresets[] = {
 @property (strong) NSTextField *autoBrLabel;   @property (strong) NSPopUpButton *autoBrPopup;
 @property (strong) NSTextField *nightBrLabel;  @property (strong) NSPopUpButton *nightBrPopup;
 @property (strong) NSTextField *hoursLabel;    @property (strong) NSPopUpButton *startPopup; @property (strong) NSPopUpButton *endPopup;
-// piè di pagina
+// footer
 @property (strong) NSTextField *infoLabel;
 @property (strong) NSButton *keyButton;
 @property (strong) NSButton *restoreButton;
 @property (strong) NSButton *quitButton;
 @property (assign) BOOL tapActive;
 @property (assign) BOOL settingsExpanded;
-// OSD luminosità (tasti)
+// brightness HUD (keys)
 @property (strong) NSPanel *hud;
 @property (strong) NSTextField *hudLabel;
 @property (strong) NSView *hudBar;
@@ -107,7 +107,7 @@ static const BSPreset kPresets[] = {
 
     NSMutableArray *presets = [NSMutableArray array];
     for (int i = 0; i < BS_PRESET_COUNT; i++) {
-        NSButton *pb = [NSButton buttonWithTitle:@(kPresets[i].name) target:self action:@selector(presetClicked:)];
+        NSButton *pb = [NSButton buttonWithTitle:NSLocalizedString(@(kPresets[i].name), nil) target:self action:@selector(presetClicked:)];
         pb.tag = i;
         pb.bezelStyle = NSBezelStyleRounded;
         pb.controlSize = NSControlSizeSmall;
@@ -116,13 +116,13 @@ static const BSPreset kPresets[] = {
     }
     self.presetButtons = presets;
 
-    self.brightLabel = [self mklabel:@"Luminosità" small:NO];
+    self.brightLabel = [self mklabel:NSLocalizedString(@"Brightness", nil) small:NO];
     self.brightSlider = [self mkslider:@selector(brightChanged:)];
-    self.contrastLabel = [self mklabel:@"Contrasto" small:NO];
+    self.contrastLabel = [self mklabel:NSLocalizedString(@"Contrast", nil) small:NO];
     self.contrastSlider = [self mkslider:@selector(contrastChanged:)];
-    self.sharpLabel = [self mklabel:@"Nitidezza" small:NO];
+    self.sharpLabel = [self mklabel:NSLocalizedString(@"Sharpness", nil) small:NO];
     self.sharpSlider = [self mkslider:@selector(sharpChanged:)];
-    self.warmthLabel = [self mklabel:@"Tono caldo (notte)" small:NO];
+    self.warmthLabel = [self mklabel:NSLocalizedString(@"Warmth (night)", nil) small:NO];
     self.warmthSlider = [self mkslider:@selector(warmthChanged:)];
 
     self.settingsButton = [NSButton buttonWithTitle:@"" target:self action:@selector(toggleSettings:)];
@@ -130,41 +130,41 @@ static const BSPreset kPresets[] = {
     self.settingsButton.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
     self.settingsButton.alignment = NSTextAlignmentLeft;
 
-    self.darkLabel = [self mklabel:@"Tema scuro" small:NO];
+    self.darkLabel = [self mklabel:NSLocalizedString(@"Dark mode", nil) small:NO];
     self.darkSwitch = [[NSSwitch alloc] initWithFrame:NSZeroRect];
     self.darkSwitch.target = self; self.darkSwitch.action = @selector(toggleDark:);
-    self.ddcLabel = [self mklabel:@"Luminosità hardware (DDC)" small:NO];
+    self.ddcLabel = [self mklabel:NSLocalizedString(@"Hardware brightness (DDC)", nil) small:NO];
     self.ddcSwitch = [[NSSwitch alloc] initWithFrame:NSZeroRect];
     self.ddcSwitch.target = self; self.ddcSwitch.action = @selector(toggleDDC:);
-    self.loginLabel = [self mklabel:@"Avvia all'accesso" small:NO];
+    self.loginLabel = [self mklabel:NSLocalizedString(@"Launch at login", nil) small:NO];
     self.loginSwitch = [[NSSwitch alloc] initWithFrame:NSZeroRect];
     self.loginSwitch.target = self; self.loginSwitch.action = @selector(toggleLogin:);
-    self.sensLabel = [self mklabel:@"Sensibilità tasti" small:NO];
+    self.sensLabel = [self mklabel:NSLocalizedString(@"Key sensitivity", nil) small:NO];
     self.sensPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [self.sensPopup addItemsWithTitles:@[@"12", @"16", @"24", @"32", @"48"]];
     self.sensPopup.target = self; self.sensPopup.action = @selector(sensChanged:);
 
-    self.autoLabel = [self mklabel:@"Caldo automatico" small:NO];
+    self.autoLabel = [self mklabel:NSLocalizedString(@"Auto warmth", nil) small:NO];
     self.autoPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [self.autoPopup addItemsWithTitles:@[@"Off", @"Tema scuro", @"Orari", @"Alba/tramonto"]];
+    [self.autoPopup addItemsWithTitles:@[NSLocalizedString(@"Off", nil), NSLocalizedString(@"Dark mode", nil), NSLocalizedString(@"Schedule", nil), NSLocalizedString(@"Dawn/dusk", nil)]];
     self.autoPopup.target = self; self.autoPopup.action = @selector(autoChanged:);
 
-    self.nightLabel = [self mklabel:@"Caldo notte" small:NO];
+    self.nightLabel = [self mklabel:NSLocalizedString(@"Night warmth", nil) small:NO];
     self.nightPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [self.nightPopup addItemsWithTitles:@[@"3500 K", @"4000 K", @"4500 K", @"5000 K"]];
     self.nightPopup.target = self; self.nightPopup.action = @selector(nightChanged:);
 
-    self.autoBrLabel = [self mklabel:@"Luminosità automatica" small:NO];
+    self.autoBrLabel = [self mklabel:NSLocalizedString(@"Auto brightness", nil) small:NO];
     self.autoBrPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [self.autoBrPopup addItemsWithTitles:@[@"Off", @"Tema scuro", @"Orari", @"Alba/tramonto"]];
+    [self.autoBrPopup addItemsWithTitles:@[NSLocalizedString(@"Off", nil), NSLocalizedString(@"Dark mode", nil), NSLocalizedString(@"Schedule", nil), NSLocalizedString(@"Dawn/dusk", nil)]];
     self.autoBrPopup.target = self; self.autoBrPopup.action = @selector(autoBrChanged:);
 
-    self.nightBrLabel = [self mklabel:@"Luminosità notte" small:NO];
+    self.nightBrLabel = [self mklabel:NSLocalizedString(@"Night brightness", nil) small:NO];
     self.nightBrPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [self.nightBrPopup addItemsWithTitles:@[@"10%", @"20%", @"30%", @"40%", @"50%"]];
     self.nightBrPopup.target = self; self.nightBrPopup.action = @selector(nightBrChanged:);
 
-    self.hoursLabel = [self mklabel:@"Notte dalle / alle" small:NO];
+    self.hoursLabel = [self mklabel:NSLocalizedString(@"Night from / to", nil) small:NO];
     self.startPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     self.endPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     for (int h = 0; h < 24; h++) {
@@ -181,8 +181,8 @@ static const BSPreset kPresets[] = {
     self.keyButton.font = [NSFont systemFontOfSize:11];
     self.keyButton.alignment = NSTextAlignmentLeft;
 
-    self.restoreButton = [NSButton buttonWithTitle:@"Ripristina" target:self action:@selector(restore:)];
-    self.quitButton = [NSButton buttonWithTitle:@"Esci" target:self action:@selector(quit:)];
+    self.restoreButton = [NSButton buttonWithTitle:NSLocalizedString(@"Reset", nil) target:self action:@selector(restore:)];
+    self.quitButton = [NSButton buttonWithTitle:NSLocalizedString(@"Quit", nil) target:self action:@selector(quit:)];
 
     NSMutableArray *allViews = [@[self.brightLabel, self.brightSlider, self.contrastLabel, self.contrastSlider,
                         self.sharpLabel, self.sharpSlider, self.warmthLabel, self.warmthSlider,
@@ -205,7 +205,7 @@ static const BSPreset kPresets[] = {
     [self relayout];
 }
 
-// --- layout dinamico: posiziona dall'alto solo ciò che è visibile ---
+// --- dynamic layout: place only what is visible, from the top ---
 
 - (CGFloat)placeSliderLabel:(NSTextField *)label slider:(NSSlider *)slider atY:(CGFloat)y {
     CGFloat CW = POPOVER_W - 2 * MARGIN;
@@ -217,7 +217,7 @@ static const BSPreset kPresets[] = {
 
 - (CGFloat)placeSwitchLabel:(NSTextField *)label control:(NSView *)ctrl height:(CGFloat)h atY:(CGFloat)y {
     CGFloat cw = ctrl.frame.size.width;
-    CGFloat labelW = POPOVER_W - 2 * MARGIN - cw - 8;   // si adatta al controllo, niente sovrapposizione
+    CGFloat labelW = POPOVER_W - 2 * MARGIN - cw - 8;   // fit the label to the control; no overlap
     label.frame = NSMakeRect(MARGIN, y + 2, labelW, 18);
     ctrl.frame  = NSMakeRect(POPOVER_W - MARGIN - cw, y + (21 - h) / 2, cw, h);
     return y + 30;
@@ -228,7 +228,7 @@ static const BSPreset kPresets[] = {
 
     if (self.logoView) { self.logoView.frame = NSMakeRect((POPOVER_W - 200) / 2, y, 200, 56); y += 56 + 12; }
 
-    // riga preset: 4 pulsanti equidistanti
+    // preset row: 4 evenly spaced buttons
     CGFloat gap = 6, pw = (CW - gap * (BS_PRESET_COUNT - 1)) / BS_PRESET_COUNT;
     for (int i = 0; i < BS_PRESET_COUNT; i++)
         self.presetButtons[i].frame = NSMakeRect(MARGIN + i * (pw + gap), y, pw, 24);
@@ -242,7 +242,7 @@ static const BSPreset kPresets[] = {
     y = [self placeSliderLabel:self.warmthLabel slider:self.warmthSlider atY:y];
 
     y += 4;
-    self.settingsButton.title = self.settingsExpanded ? @"▾ Impostazioni" : @"▸ Impostazioni";
+    self.settingsButton.title = self.settingsExpanded ? NSLocalizedString(@"▾ Settings", nil) : NSLocalizedString(@"▸ Settings", nil);
     self.settingsButton.frame = NSMakeRect(MARGIN, y, CW, 20);
     y += 26;
 
@@ -332,8 +332,8 @@ static const BSPreset kPresets[] = {
 
 - (void)togglePopover:(id)sender {
     if (self.popover.isShown) { [self.popover close]; return; }
-    // mostra PRIMA (così isShown==YES), poi popola: engineDidChange ora salta il
-    // lavoro costoso quando il popover è chiuso.
+    // show FIRST (so isShown==YES), then fill in: engineDidChange now skips the
+    // expensive work while the popover is closed.
     [self.popover showRelativeToRect:self.statusItem.button.bounds
                               ofView:self.statusItem.button
                            preferredEdge:NSRectEdgeMinY];
@@ -345,20 +345,20 @@ static const BSPreset kPresets[] = {
 - (void)engineDidChange {
     int v = (int)lround([self.engine effectiveBrightness]);
     self.statusItem.button.title = [NSString stringWithFormat:@"☀ %d", v];
-    // A popover chiuso non si fa altro: niente XPC sincrona a SMAppService né relayout
-    // di ~30 controlli a ogni pressione dei tasti / tick automatico.
+    // With the popover closed, do nothing else: no synchronous XPC to SMAppService
+    // and no relayout of ~30 controls on every key press / automatic tick.
     if (!self.popover.isShown) return;
 
     BOOL autoBr = (self.engine.autoBrightnessMode != 0);
     self.brightSlider.doubleValue = autoBr ? [self.engine effectiveBrightness] : self.engine.brightness;
-    self.brightSlider.enabled = !autoBr;   // con auto-luminosità lo slider è guidato
+    self.brightSlider.enabled = !autoBr;   // with auto brightness the slider is driven
     self.brightLabel.stringValue = autoBr
-        ? [NSString stringWithFormat:@"Luminosità · %d%% (auto)", v] : @"Luminosità";
+        ? [NSString stringWithFormat:NSLocalizedString(@"Brightness · %d%% (auto)", nil), v] : NSLocalizedString(@"Brightness", nil);
     self.warmthSlider.doubleValue = self.engine.warmth;
     BOOL autoOn = (self.engine.autoWarmthMode != 0);
     self.warmthSlider.enabled = !autoOn;
-    self.warmthLabel.stringValue = [NSString stringWithFormat:@"Tono caldo · %d K%@",
-        (int)lround([self.engine currentKelvin] / 50.0) * 50, autoOn ? @" (auto)" : @""];
+    self.warmthLabel.stringValue = [NSString stringWithFormat:NSLocalizedString(@"Warmth · %d K%@", nil),
+        (int)lround([self.engine currentKelvin] / 50.0) * 50, autoOn ? NSLocalizedString(@" (auto)", nil) : @""];
     [self.autoPopup selectItemAtIndex:self.engine.autoWarmthMode];
     double nk = self.engine.nightKelvin;
     [self.nightPopup selectItemAtIndex:(nk <= 3750 ? 0 : nk <= 4250 ? 1 : nk <= 4750 ? 2 : 3)];
@@ -370,35 +370,35 @@ static const BSPreset kPresets[] = {
     self.contrastSlider.doubleValue = self.engine.contrast;
     self.sharpSlider.doubleValue = self.engine.sharpness;
     self.darkSwitch.state = systemIsDark() ? NSControlStateValueOn : NSControlStateValueOff;
-    // Lo switch DDC riflette il valore che CONTROLLA (useDDC). Se un profilo monitor
-    // lo forza, è acceso ma disabilitato, con etichetta che spiega perché.
+    // The DDC switch shows the value it CONTROLS (useDDC). If a monitor profile
+    // forces it, the switch is on but disabled, and the label says why.
     BOOL forced = [self.engine ddcForcedByProfile];
     self.ddcSwitch.state = (self.engine.useDDC || forced) ? NSControlStateValueOn : NSControlStateValueOff;
     self.ddcSwitch.enabled = !forced;
-    self.ddcLabel.stringValue = forced ? @"Luminosità hardware (DDC) · da profilo"
-                                       : @"Luminosità hardware (DDC)";
+    self.ddcLabel.stringValue = forced ? NSLocalizedString(@"Hardware brightness (DDC) · profile", nil)
+                                       : NSLocalizedString(@"Hardware brightness (DDC)", nil);
     if (@available(macOS 13.0, *)) {
         self.loginSwitch.state = ([SMAppService mainAppService].status == SMAppServiceStatusEnabled)
             ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [self.sensPopup selectItemWithTitle:[NSString stringWithFormat:@"%d", self.engine.steps]];
     if ([self.engine autoLocationMissing])
-        self.infoLabel.stringValue = @"Posizione non disponibile: concedi il permesso per Alba/tramonto.";
+        self.infoLabel.stringValue = NSLocalizedString(@"No location: allow Location access for Dawn/dusk.", nil);
     else
-        self.infoLabel.stringValue = [NSString stringWithFormat:@"Monitor esterni: %d%@",
-            [self.engine externalDisplayCount], [self.engine ddcActive] ? @" · DDC" : @" · gamma"];
+        self.infoLabel.stringValue = [NSString stringWithFormat:NSLocalizedString(@"External displays: %d%@", nil),
+            [self.engine externalDisplayCount], [self.engine ddcActive] ? NSLocalizedString(@" · DDC", nil) : NSLocalizedString(@" · gamma", nil)];
     if (self.tapActive) {
-        self.keyButton.title = @"⌨︎ Tasti luminosità: attivi";
+        self.keyButton.title = NSLocalizedString(@"⌨︎ Brightness keys: active", nil);
         self.keyButton.enabled = NO;
     } else {
-        self.keyButton.title = @"⌨︎ Concedi permesso Accessibilità…";
+        self.keyButton.title = NSLocalizedString(@"⌨︎ Grant Accessibility permission…", nil);
         self.keyButton.enabled = YES;
     }
-    [self relayout];   // l'altezza si adatta ai controlli disponibili
+    [self relayout];   // height follows the controls that are available
 }
 
-// OSD: piccolo pannello a comparsa quando i tasti luminosità cambiano il valore
-// (l'unico feedback era il testo in barra, invisibile in fullscreen).
+// HUD: a small panel that appears when the brightness keys change the value
+// (the only other feedback was the menu-bar text, invisible in fullscreen).
 - (void)engineDidNudgeBrightness:(double)effective {
     [self showHUD:(int)lround(effective)];
 }
@@ -450,7 +450,7 @@ static const BSPreset kPresets[] = {
     self.hudLabel.stringValue = [NSString stringWithFormat:@"☀ %d%%", value];
     self.hudBar.frame = NSMakeRect(0, 0, HUD_TRACK * value / 100.0, 6);
 
-    // in basso al centro dello schermo attivo
+    // bottom center of the active screen
     NSScreen *scr = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
     NSRect sf = scr.frame, hf = self.hud.frame;
     [self.hud setFrameOrigin:NSMakePoint(NSMidX(sf) - hf.size.width / 2, sf.origin.y + 120)];
@@ -472,7 +472,7 @@ static const BSPreset kPresets[] = {
 - (void)toggleLogin:(NSSwitch *)sw {
     if (@available(macOS 13.0, *)) {
         BOOL want = (sw.state == NSControlStateValueOn);
-        sw.enabled = NO;   // register/unregister sono XPC sincrone: vanno fuori dal main
+        sw.enabled = NO;   // register/unregister are synchronous XPC: keep them off the main thread
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             SMAppService *svc = [SMAppService mainAppService];
             NSError *err = nil;
@@ -481,12 +481,12 @@ static const BSPreset kPresets[] = {
             SMAppServiceStatus status = svc.status;
             dispatch_async(dispatch_get_main_queue(), ^{
                 sw.enabled = YES;
-                [self engineDidChange];   // riallinea lo switch allo stato reale
+                [self engineDidChange];   // realign the switch with the real status
                 if (status == SMAppServiceStatusRequiresApproval) {
-                    self.infoLabel.stringValue = @"Avvio al login: approva BrightSync in Impostazioni › Elementi login.";
+                    self.infoLabel.stringValue = NSLocalizedString(@"Approve BrightSync in System Settings › Login Items.", nil);
                     [SMAppService openSystemSettingsLoginItems];
                 } else if (err) {
-                    self.infoLabel.stringValue = @"Avvio al login non riuscito.";
+                    self.infoLabel.stringValue = NSLocalizedString(@"Launch at login failed.", nil);
                 }
             });
         });
@@ -520,9 +520,10 @@ static const BSPreset kPresets[] = {
     NSString *src = [NSString stringWithFormat:
         @"tell application \"System Events\" to tell appearance preferences to set dark mode to %@",
         on ? @"true" : @"false"];
-    // L'Apple Event è lento e al primo uso mostra il prompt Automazione (TCC): se gira
-    // sul main thread BLOCCA la tastiera di sistema finché l'utente non risponde. Lo si
-    // esegue via osascript in BACKGROUND (il permesso resta attribuito a BrightSync).
+    // The Apple event is slow and, the first time, shows the Automation (TCC)
+    // prompt: on the main thread it BLOCKS the system keyboard until the user
+    // answers. Run it through osascript in the BACKGROUND (the permission stays
+    // attributed to BrightSync).
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSTask *t = [[NSTask alloc] init];
         t.launchPath = @"/usr/bin/osascript";
@@ -531,9 +532,9 @@ static const BSPreset kPresets[] = {
         @try { [t launch]; [t waitUntilExit]; status = t.terminationStatus; }
         @catch (__unused NSException *e) { status = -1; }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (status != 0) {   // permesso negato/errore: riallinea lo switch allo stato reale
+            if (status != 0) {   // permission denied or another error: realign the switch with the real state
                 sw.state = systemIsDark() ? NSControlStateValueOn : NSControlStateValueOff;
-                self.infoLabel.stringValue = @"Tema scuro: concedi il permesso Automazione in Impostazioni.";
+                self.infoLabel.stringValue = NSLocalizedString(@"Dark mode: grant Automation in System Settings.", nil);
             }
         });
     });

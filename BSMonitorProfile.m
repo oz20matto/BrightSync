@@ -2,15 +2,15 @@
 
 @implementation BSMonitorProfile
 
-// Costruisce un profilo da un dizionario JSON, validando il TIPO di ogni campo:
-// un profilo contribuito malformato (numero fra virgolette, null, tipo sbagliato)
-// non deve far crashare l'app all'avvio — viene semplicemente ignorato.
+// Build a profile from a JSON dictionary, checking the TYPE of every field:
+// a malformed contributed profile (a number in quotes, null, the wrong type)
+// must not crash the app at launch — it is simply ignored.
 + (instancetype)fromDict:(NSDictionary *)d {
     if (![d isKindOfClass:[NSDictionary class]]) return nil;
     BSMonitorProfile *p = [BSMonitorProfile new];
 
     id name = d[@"name"];
-    p.name = [name isKindOfClass:[NSString class]] ? name : @"(senza nome)";
+    p.name = [name isKindOfClass:[NSString class]] ? name : @"(unnamed)";
 
     id vendor = d[@"vendorID"];
     p.vendorID = [vendor isKindOfClass:[NSNumber class]] ? [vendor longValue] : -1;
@@ -27,14 +27,14 @@
     id nk = d[@"nativeKelvin"];
     p.nativeKelvin = [nk isKindOfClass:[NSNumber class]] ? [nk doubleValue] : 0.0;
 
-    // controls: tieni solo le stringhe
+    // controls: keep strings only
     NSMutableArray *ctrls = [NSMutableArray array];
     if ([d[@"controls"] isKindOfClass:[NSArray class]])
         for (id c in (NSArray *)d[@"controls"])
             if ([c isKindOfClass:[NSString class]]) [ctrls addObject:c];
     p.controls = ctrls.count ? [ctrls copy] : @[@"brightness"];
 
-    // controlsMax: tieni solo le coppie stringa->numero
+    // controlsMax: keep string->number pairs only
     NSMutableDictionary *cmax = [NSMutableDictionary dictionary];
     if ([d[@"controlsMax"] isKindOfClass:[NSDictionary class]])
         [(NSDictionary *)d[@"controlsMax"] enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
@@ -42,7 +42,7 @@
         }];
     p.controlsMax = [cmax copy];
 
-    // un profilo senza alcun criterio di match valido non potrebbe mai agganciarsi
+    // a profile with no usable match criterion could never attach
     if (p.vendorID < 0 && p.modelID < 0 && p.nameMatch.length == 0) return nil;
     return p;
 }
@@ -73,17 +73,17 @@
 
 + (NSArray<BSMonitorProfile *> *)loadAll {
     NSMutableArray *out = [NSMutableArray array];
-    // addon utente PRIMA dei built-in: matchVendor ritorna il primo match, quindi
-    // un profilo utente per lo stesso monitor SOVRASCRIVE quello incluso nel bundle.
+    // user add-ons BEFORE built-ins: matchVendor returns the first match, so
+    // a user profile for the same display OVERRIDES the one shipped in the bundle.
     NSString *appSup = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
     if (appSup) {
         NSString *userDir = [appSup stringByAppendingPathComponent:@"BrightSync/Profiles"];
-        // crea la cartella se manca, così l'utente può semplicemente trascinarci i JSON
+        // create the folder if it is missing, so the user can just drop JSON files in
         [[NSFileManager defaultManager] createDirectoryAtPath:userDir
                                   withIntermediateDirectories:YES attributes:nil error:NULL];
         [self loadDir:userDir into:out];
     }
-    // built-in nel bundle
+    // built-in profiles in the bundle
     NSString *bundleDir = [[NSBundle mainBundle] resourcePath];
     if (bundleDir) [self loadDir:[bundleDir stringByAppendingPathComponent:@"Profiles"] into:out];
     return out;
@@ -95,7 +95,7 @@
         BOOL vendorSet = (p.vendorID >= 0);
         BOOL modelSet  = (p.modelID  >= 0);
         BOOL nameSet   = (p.nameMatch.length > 0);
-        if (!vendorSet && !modelSet && !nameSet) continue;  // niente profili "jolly"
+        if (!vendorSet && !modelSet && !nameSet) continue;  // no catch-all profiles
 
         BOOL vendorOK = !vendorSet || (p.vendorID == vendor);
         BOOL modelOK  = !modelSet  || (p.modelID  == model);
@@ -103,7 +103,7 @@
         if (!nameSet) {
             nameOK = YES;
         } else if (name == nil) {
-            // nome non disponibile: il nameMatch non blocca se ci sono vendor/model
+            // name unavailable: nameMatch does not block when vendor/model are set
             nameOK = (vendorSet || modelSet);
         } else {
             nameOK = ([name rangeOfString:p.nameMatch options:NSCaseInsensitiveSearch].location != NSNotFound);

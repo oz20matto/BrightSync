@@ -45,6 +45,9 @@ clang -fobjc-arc -O2 -mmacosx-version-min=12.0 -framework Cocoa -framework CoreG
   main.m BSAppDelegate.m BSEngine.m BSGammaBackend.m BSDDCBackend.m BSMonitorProfile.m BSEventTap.m BSSolar.m
 
 # resources: app icon (.icns) + menu-bar logo
+# Both are build artifacts (not in git): generate them from logo-src.png when missing,
+# otherwise a fresh clone builds an app with no icon and no panel logo.
+if [ ! -f BrightSync.icns ] || [ ! -f logo-app.png ]; then ./make-icon.sh; fi
 [ -f BrightSync.icns ] && cp BrightSync.icns "$RES/BrightSync.icns"
 [ -f logo-app.png ]   && cp logo-app.png   "$RES/logo-app.png"
 
